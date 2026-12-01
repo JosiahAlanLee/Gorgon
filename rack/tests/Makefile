@@ -6,7 +6,7 @@ RACK_TEST_LDFLAGS = -Wl,--allow-shlib-undefined
 JANSSON ?= -ljansson
 ENGINE = ../src/engine/*.hpp
 
-all: engine_test evaluator_test bridge_test pcm_test bytebus_test sound_test ping_test
+all: engine_test evaluator_test bridge_test pcm_test bytebus_test sound_test ping_test bytebus_lan_test
 test: all
 	cmp ../src/engine/SoundLink.hpp ../../spec/sound-link.hpp
 	./engine_test fixture.txt
@@ -15,12 +15,15 @@ test: all
 	./bridge_test
 	./pcm_test
 	./bytebus_test
+	./bytebus_lan_test
 	./sound_test
 	./ping_test
 ping_test: ping_test.cpp $(ENGINE)
 	$(CXX) $(CXXFLAGS) -pthread $< -o $@
 sound_test: sound_test.cpp $(ENGINE)
 	$(CXX) $(CXXFLAGS) $< $(JANSSON) -o $@
+bytebus_lan_test: bytebus_lan_test.cpp $(ENGINE)
+	$(CXX) $(CXXFLAGS) -pthread $< -o $@
 bytebus_test: bytebus_test.cpp $(ENGINE)
 	$(CXX) $(CXXFLAGS) $< -o $@
 pcm_test: pcm_test.cpp $(ENGINE)
@@ -52,5 +55,5 @@ module_timing_test: module_timing_test.cpp ../src/Gorgon.cpp ../src/AudioInput.h
 ping_module_test: ping_module_test.cpp ../src/Ping.cpp ../src/PingLayout.hpp $(ENGINE)
 	$(CXX) $(CXXFLAGS) -pthread -I$(RACK_DIR)/include -I$(RACK_DIR)/dep/include -I../src $< -L$(RACK_DIR) -Wl,-rpath,$(abspath $(RACK_DIR)) -lRack $(RACK_TEST_LDFLAGS) -o $@
 clean:
-	rm -f ping_test ping_tsan ping_module_test sound_test engine_test evaluator_test evaluator_asan bridge_test bridge_tsan bridge_asan engine_asan studio_probe module_test module_timing_test pcm_test pcm_tsan bytebus_test bytebus_asan
+	rm -f bytebus_lan_test ping_test ping_tsan ping_module_test sound_test engine_test evaluator_test evaluator_asan bridge_test bridge_tsan bridge_asan engine_asan studio_probe module_test module_timing_test pcm_test pcm_tsan bytebus_test bytebus_asan
 .PHONY: all test sanitize e2e clean
