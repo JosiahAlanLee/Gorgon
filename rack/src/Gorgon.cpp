@@ -19,6 +19,7 @@
 #include "engine/Bridge.hpp"
 #include "engine/ByteBusInput.hpp"
 #include "engine/ByteBusOutput.hpp"
+#include "engine/ByteBusLan.hpp"
 #include "AudioInput.hpp"
 #include "engine/LaneTiming.hpp"
 
@@ -64,6 +65,7 @@ struct Gorgon : Module {
 	std::atomic<int> busBits[gorgon::v3::BUS_FUNCTIONS];    // set from the menu
 	std::atomic<int> shownBusIn{-1};
 	gorgon::ByteBusOutput busOutput;
+	gorgon::lan::Link lanBus;
 	std::atomic<int> busSource{int(gorgon::BusSource::Z)};
 	std::atomic<unsigned> shownBusWord{0};
 	GorgonAudioInput audioInput{this};
@@ -183,6 +185,8 @@ struct Gorgon : Module {
 		Input& busInput = inputs[BUS_INPUT];
 		int busWord = busReader.process(busInput.isConnected() ? busInput.getChannels() : 0,
 		                                [&](int c) { return busInput.getVoltage(c); });
+		int networkWord=lanBus.input(args.sampleTime);
+		if (!busInput.isConnected()) busWord=networkWord;
 		shownBusIn.store(busWord, std::memory_order_relaxed);
 
 		bool moving = haveSnapshot && snapshot.playhead.moving() && (v3 ? tickFollower.locked : follower.locked);
@@ -355,6 +359,7 @@ struct Gorgon : Module {
 		auto bus = busOutput.render(o, moving, snapshot.playhead.transportRevision,
 		                            gorgon::busSourceFromInt(busSource.load(std::memory_order_relaxed)));
 		bus.write(outputs[BUS_OUTPUT]);
+		lanBus.publish(bus.word,bus.strobe,moving);
 		shownBusWord.store(bus.word, std::memory_order_relaxed);
 		gorgon::AudioFrame audio;
 		bool received = audioInput.read(audio);
@@ -545,6 +550,15 @@ struct GorgonWidget : ModuleWidget {
 		menu->addChild(createMenuLabel("Studio: " + module->bridge.status()));
 		menu->addChild(createMenuLabel("Reads " + module->bridge.advertisementFile()));
 		menu->addChild(createMenuLabel("Audio: inputs 1/2 optical, 3/4 breaks"));
+		menu->addChild(createSubmenuItem("ByteBus LAN v1", module->lanBus.status(), [=](Menu* sub) {
+			sub->addChild(createMenuLabel("Private LAN • held state, not remote clock"));
+			sub->addChild(createCheckMenuItem("Enable (environment endpoints)", "", [=]{return module->lanBus.enabled();}, [=]{
+				if(module->lanBus.enabled()) module->lanBus.stop(); else module->lanBus.startFromEnv();
+			}));
+			sub->addChild(createCheckMenuItem("Remote BUS IN (physical cable wins)", "", [=]{return module->lanBus.receiving();}, [=]{
+				if(module->lanBus.enabled()) module->lanBus.setReceive(!module->lanBus.receiving());
+			}));
+		}));
 		// Rack's driver and device list goes in a submenu: with JACK it lists every client in 4-channel
 		// groups, which inline would push the rest of this menu past the bottom of a 1080p screen.
 		rack::audio::Port* port = &module->audioInput;
