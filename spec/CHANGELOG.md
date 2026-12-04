@@ -3,6 +3,14 @@
 Newest first. Each entry names the HydraPy commit and Rack module version it
 describes.
 
+## 2026-12-04 — SoundLink transport boundary proposal
+
+Contract discussion only; no HydraPy pin or Rack implementation change.
+[soundlink-transport-boundary.md](soundlink-transport-boundary.md) records
+the existing Rack/UDP identity collision, proposes an independent UDP
+family, and scopes receiver capability, event semantics and shared DSP
+gates. Existing v1/v2 contracts remain normative.
+
 ## 2026-10-28 — Version 3 explicit note length
 
 HydraPy `aff7e4687e0c274fa9ec6807d5b410dd3ec51813` (PR #80 merge on main) · Rack module
