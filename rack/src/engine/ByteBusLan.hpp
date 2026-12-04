@@ -128,6 +128,7 @@ class Link {
         Receiver receiver;
         auto start=Clock::now(),next=start,nextHealth=start;
         uint64_t seq=0,healthSeq=0,received=0;
+        bool healthRequested=false;
         auto sendFrame=[&](int word,uint64_t pub,Clock::time_point now){
             auto us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now-start).count());
             auto wire=Frame{word,tx,session,++seq,pub,us}.encode();
@@ -143,8 +144,12 @@ class Link {
                 next=now+std::chrono::milliseconds(40);
             }
             for(int i=0;i<64;++i){
-                uint8_t b[41];int n=int(::recv(sock,reinterpret_cast<char*>(b),sizeof b,0));
+                uint8_t b[65];int n=int(::recv(sock,reinterpret_cast<char*>(b),sizeof b,0));
                 if(n<=0)break;
+                if(n==40 && !std::memcmp(b,"BBQ1",4) && b[4]==0 && b[5]==0
+                    && get(b,6,2)==tx && get(b,8,8)==session
+                    && std::all_of(b+16,b+40,[](uint8_t v){return v==0;}))
+                    healthRequested=true;
                 Frame f;
                 if(Frame::decode(b,size_t(n),f)&&f.stream==rx&&receiver.accept(f,ms)){
                     if(received<Max)++received;
@@ -152,7 +157,8 @@ class Link {
                 }
             }
             if(delivered!=-1&&receiver.word(ms)==-1){delivered=-1;publishRx(-1);}
-            if(now>=nextHealth){
+            if(healthRequested&&now>=nextHealth){
+                healthRequested=false;
                 nextHealth=now+std::chrono::seconds(1);
                 if(healthSeq<Max)++healthSeq;
                 auto us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now-start).count());
