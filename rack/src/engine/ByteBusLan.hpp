@@ -32,7 +32,7 @@ namespace gorgon { namespace lan {
 constexpr uint64_t Max = 0x7fffffffffffffffULL;
 constexpr uint64_t Lease = 750;
 using Wire = std::array<uint8_t,40>;
-inline void put(Wire& b, size_t off, uint64_t v, size_t len) {
+template<size_t N> inline void put(std::array<uint8_t,N>& b, size_t off, uint64_t v, size_t len) {
     for(size_t i=0;i<len;++i) b[off+i]=uint8_t(v>>(8*i));
 }
 inline uint64_t get(const uint8_t* b,size_t off,size_t len) {
@@ -55,6 +55,14 @@ struct Frame {
         out=f;return true;
     }
 };
+inline std::array<uint8_t,64> healthWire(uint8_t flags,uint16_t stream,uint64_t session,uint64_t seq,uint64_t micros,uint64_t received) {
+    std::array<uint8_t,64> b{};
+    b.fill(255);
+    std::memcpy(b.data(),"BBC1",4);b[4]=2;b[5]=flags;
+    put(b,6,stream,2);put(b,8,session,8);put(b,16,seq,8);
+    put(b,24,micros,8);put(b,32,received,8);
+    return b; // portable audio timing counters not available
+}
 struct Receiver {
     Frame last{};uint64_t at=0;
     std::array<uint64_t,64> retired{};size_t cursor=0;
@@ -118,8 +126,9 @@ class Link {
     }
     void loop(uint16_t tx,uint16_t rx,uint64_t session) {
         Receiver receiver;
-        auto start=Clock::now(),next=start;
-        uint64_t seq=0;
+        auto start=Clock::now(),next=start,nextHealth=start;
+        uint64_t seq=0,healthSeq=0,received=0;
+        bool healthRequested=false;
         auto sendFrame=[&](int word,uint64_t pub,Clock::time_point now){
             auto us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now-start).count());
             auto wire=Frame{word,tx,session,++seq,pub,us}.encode();
@@ -135,14 +144,28 @@ class Link {
                 next=now+std::chrono::milliseconds(40);
             }
             for(int i=0;i<64;++i){
-                uint8_t b[41];int n=int(::recv(sock,reinterpret_cast<char*>(b),sizeof b,0));
+                uint8_t b[65];int n=int(::recv(sock,reinterpret_cast<char*>(b),sizeof b,0));
                 if(n<=0)break;
+                if(n==40 && !std::memcmp(b,"BBQ1",4) && b[4]==0 && b[5]==0
+                    && get(b,6,2)==tx && get(b,8,8)==session
+                    && std::all_of(b+16,b+40,[](uint8_t v){return v==0;}))
+                    healthRequested=true;
                 Frame f;
                 if(Frame::decode(b,size_t(n),f)&&f.stream==rx&&receiver.accept(f,ms)){
+                    if(received<Max)++received;
                     delivered=f.word;publishRx(delivered);
                 }
             }
             if(delivered!=-1&&receiver.word(ms)==-1){delivered=-1;publishRx(-1);}
+            if(healthRequested&&now>=nextHealth){
+                healthRequested=false;
+                nextHealth=now+std::chrono::seconds(1);
+                if(healthSeq<Max)++healthSeq;
+                auto us=uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(now-start).count());
+                auto flags=uint8_t((receive.load(std::memory_order_relaxed)?1:0)|(receiver.word(ms)>=0?2:0));
+                auto wire=healthWire(flags,tx,session,healthSeq,us,received);
+                ::send(sock,reinterpret_cast<const char*>(wire.data()),int(wire.size()),0);
+            }
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         sendFrame(-1,outgoing.load(std::memory_order_acquire)>>9,Clock::now());
