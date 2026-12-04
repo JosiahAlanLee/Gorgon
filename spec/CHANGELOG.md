@@ -3,6 +3,13 @@
 Newest first. Each entry names the HydraPy commit and Rack module version it
 describes.
 
+## 2026-12-04 — SoundLink UDP v1 wire contract
+
+Proposed separate `GORGLNK2` snapshot family, exact byte layout and units,
+legacy-mode migration, receive sequence/lease rules, and independent
+Python/C++17/Rust wire conformance fixtures. No runtime implementation,
+HydraPy pin, score fixtures or Rack ABI changes.
+
 ## 2026-12-04 — SoundLink transport boundary proposal
 
 Contract discussion only; no HydraPy pin or Rack implementation change.

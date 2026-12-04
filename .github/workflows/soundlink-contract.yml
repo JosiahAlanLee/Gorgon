@@ -1,0 +1,23 @@
+name: SoundLink wire contract
+on:
+  push:
+    paths: ['spec/**', '.github/workflows/soundlink-contract.yml']
+  pull_request:
+    paths: ['spec/**', '.github/workflows/soundlink-contract.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  conformance:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check wire contract (Python, C++17, Rust)
+        run: python3 spec/conformance/soundlink_udp.py
