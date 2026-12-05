@@ -15,11 +15,15 @@ Version 2 requires `sounds`, an array of four objects, one per audio lane:
 ```
 
 Each object has exactly `machine` and `params`. `machine` is null (use the
-instrument's selected machine) or an integer 0–191. `params` contains zero to
-eight keys, `p1`–`p8`, each an integer 0–127. These are raw external-instrument
-parameters, not MIDI notes or normalized visual controls. A Machinedrum backend
-interprets them as SYN1–SYN8 and the OS's machine IDs. Unsupported machine IDs
-must be reported by that backend rather than silently selecting another sound.
+instrument's selected machine) or a non-negative integer. The integer's meaning
+is the receiver's, not the score's: the Machinemodule and Monomodule Rack
+plugins read it as an Elektron machine ID in 0–191, while the native Leviathan
+tracker reads it as an index into its own compact machine table. `params`
+contains zero to eight keys, `p1`–`p8`, each an integer 0–127. These are raw
+external-instrument parameters, not MIDI notes or normalized visual controls.
+A Machinedrum backend interprets them as SYN1–SYN8 and the OS's machine IDs.
+Unsupported machine IDs must be reported by that backend rather than silently
+selecting another sound.
 
 A non-null audio cell may additionally contain `locks`, an object with any of
 `p1`–`p8` and `machine`, with the same integer ranges. A lock's machine cannot

@@ -3,6 +3,14 @@
 Newest first. Each entry names the HydraPy commit and Rack module version it
 describes.
 
+## 2026-12-05 — machine ID vocabulary is receiver-defined
+
+Documentation only. `sound-locks.md` now states that a cell's `machine` integer
+is interpreted by the receiving instrument: the Machinemodule and Monomodule
+Rack plugins use Elektron machine IDs (0–191), while the native Leviathan
+tracker uses its own compact machine table. No HydraPy pin, Rack ABI, score
+fixture or schema changes.
+
 ## 2026-12-04 — SoundLink UDP v1 wire contract
 
 Proposed separate `GORGLNK2` snapshot family, exact byte layout and units,
