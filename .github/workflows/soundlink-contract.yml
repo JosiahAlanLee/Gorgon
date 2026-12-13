@@ -1,9 +1,9 @@
 name: SoundLink wire contract
 on:
   push:
-    paths: ['spec/**', '.github/workflows/soundlink-contract.yml']
+    paths: ['spec/**', 'gorgon/soundlink_udp.py', 'tests/test_soundlink_udp.py', '.github/workflows/soundlink-contract.yml']
   pull_request:
-    paths: ['spec/**', '.github/workflows/soundlink-contract.yml']
+    paths: ['spec/**', 'gorgon/soundlink_udp.py', 'tests/test_soundlink_udp.py', '.github/workflows/soundlink-contract.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,3 +21,5 @@ jobs:
           python-version: '3.13'
       - name: Check wire contract (Python, C++17, Rust)
         run: python3 spec/conformance/soundlink_udp.py
+      - name: Receiver tests
+        run: python3 -m unittest discover -s tests -p test_soundlink_udp.py
