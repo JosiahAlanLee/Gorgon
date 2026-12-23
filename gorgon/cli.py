@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import audio, launcher, starter, capture
+from . import audio, launcher, starter, capture, score_diff
 from .config import LaunchError, default_config, defaults, load, rack_user_dir, run_dir, write_private
 
 
@@ -79,7 +79,7 @@ def doctor(config):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Start the Gorgon tracker, HydraPy visuals and VCV Rack together on Linux')
     parser.add_argument('--config', type=Path, default=default_config(), help='launch profile (default: ~/.config/gorgon/launch.json)')
-    sub = parser.add_subparsers(dest='command', required=True, metavar='{init,start,stop,status,doctor,render,live,measure-latency}')
+    sub = parser.add_subparsers(dest='command', required=True, metavar='{init,start,stop,status,doctor,score-diff,render,live,measure-latency}')
     init = sub.add_parser('init', help='one-time profile setup; existing profiles are never overwritten')
     for option in ('workspace', 'hydrapy', 'visual-patch', 'rack', 'rack-patch', 'rack-user', 'audio-device', 'monitor'):
         init.add_argument('--' + option)
@@ -92,6 +92,10 @@ def main(argv=None):
     status.add_argument('--json', action='store_true')
     doctor_parser = sub.add_parser('doctor', help='read-only checks and actual JACK port names')
     doctor_parser.add_argument('--json', action='store_true')
+    diff_parser = sub.add_parser('score-diff', help='compare two tracker scores without starting an audio session')
+    diff_parser.add_argument('before', type=Path, help='original tracker score JSON')
+    diff_parser.add_argument('after', type=Path, help='new tracker score JSON')
+    diff_parser.add_argument('--json', action='store_true', help='emit the complete machine-readable diff')
     for name in ('render', 'live', 'measure-latency'):
         command = sub.add_parser(name, help='isolated Rack/Studio capture' if name != 'measure-latency' else 'measure six gate-to-voice latencies on private JACK')
         if name != 'measure-latency':
@@ -127,6 +131,17 @@ def main(argv=None):
     internal.add_argument('--session-id', required=True)
     internal.add_argument('--no-browser', action='store_true')
     args = parser.parse_args(argv)
+    if args.command == 'score-diff':
+        try:
+            result = score_diff.diff_scores(score_diff.load_score(args.before), score_diff.load_score(args.after))
+        except score_diff.ScoreDiffError as exc:
+            print(f'gorgon score-diff: {exc}', file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
+        else:
+            print(score_diff.format_human(result), end='')
+        return 0
     try:
         if args.command == 'init':
             config = initialize(args.config, args)
