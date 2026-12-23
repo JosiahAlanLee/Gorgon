@@ -42,6 +42,23 @@ effects: Dolly Z changes its 2D scale, Roll rotates it, and Feedback controls
 recursive image memory. The [tracker guide](https://github.com/JosiahAlanLee/hydrapy/blob/main/docs/gorgon-tracker.md)
 also gives a smaller CPU setup.
 
+## Compare scores
+
+Review changes without starting Studio, Rack, or an audio server:
+
+```sh
+gorgon score-diff before.json after.json
+gorgon score-diff before.json after.json --json
+```
+
+The command compares score objects by key and arrays by position, so pattern,
+lane, row, and chain reordering remains visible. Human output groups changes
+into notes, automation, patterns, lanes, chain, bindings, sound, mix, and score
+settings. JSON output includes JSON Pointer paths, before/after values, and
+summary counts. It reads only the two named files and never loads a launch
+profile. See [the score diff guide](docs/SCORE_DIFF.md) for examples and exit
+codes.
+
 ## Tracker interface
 
 A score in **format 3** (`hydrapy-tracker-3`) has **six note lanes** and
