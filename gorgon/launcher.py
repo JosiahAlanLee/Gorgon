@@ -151,14 +151,56 @@ def api(info, endpoint, body=None, timeout=3):
         raise ApiTimeout(f'Studio /api/{endpoint} timed out after {timeout:g} seconds') from exc
 
 
+SAVE_SECONDS = 15   # stop() waits 55 s in all; Studio may be compiling shaders when asked to save
+
+
+def _reason(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        try:
+            return json.loads(exc.read())['error']   # Studio's own words, not "Bad Request"
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+    return str(exc) or type(exc).__name__
+
+
 def save_score(config):
+    """Save Studio's score into the workspace. Returns None, or what went wrong.
+
+    Never raises: cleanup must still stop the processes it owns. If Studio cannot
+    save, its last published score is written beside the saved one instead.
+    """
+    end = time.monotonic() + SAVE_SECONDS
+    problem = None
+    for attempt in range(3):   # an edit can land between reading the revision and saving
+        try:
+            info = discovery(config)
+            state = api(info, 'tracker')
+            api(info, 'tracker_save', dict(revision=state['revision']), timeout=max(3, end - time.monotonic()))
+            break
+        except (OSError, ValueError, KeyError, LaunchError) as exc:
+            problem = _reason(exc)
+        if time.monotonic() >= end:
+            return _rescue_score(config, problem)
+        time.sleep(.2)
+    else:
+        return _rescue_score(config, problem)
     try:
-        info = discovery(config)
-        state = api(info, 'tracker')
-        api(info, 'tracker_save', dict(revision=state['revision']))
         api(info, 'tracker_transport', dict(playing=False))
+    except (OSError, ValueError, LaunchError):
+        pass  # The score is safe; Studio is about to stop anyway.
+    return None
+
+
+def _rescue_score(config, problem):
+    message = f'The tracker score was not saved: {problem}'
+    try:
+        # Served from Studio's last published state, so it answers even while the render thread is busy.
+        document = api(discovery(config), 'bridge')['document']
+        path = Path(config['workspace']) / '.hydrapy' / f'tracker-unsaved-{time.strftime("%Y%m%d-%H%M%S")}.json'
+        write_private(path, document)
+        return f'{message}. A copy is in {path}'
     except (OSError, ValueError, KeyError, LaunchError):
-        pass  # Failure cleanup must still stop the processes it owns.
+        return message
 
 
 def _terminate(pid, sig):
@@ -284,6 +326,11 @@ def stop(config, force=False):
                 if alive(child):
                     raise LaunchError('Save and close the orphaned Rack window, or use gorgon stop --force')
                 continue
+            if name == 'studio' and state.get('score_loaded'):
+                problem = save_score(config)
+                if problem:
+                    state['score_error'] = problem
+                    write_private(run_dir(config) / 'state.json', state)
             _terminate(child['pid'], signal.SIGINT if name == 'studio' else signal.SIGTERM)
             end = time.monotonic() + 8
             while alive(child) and time.monotonic() < end:
@@ -444,7 +491,7 @@ def supervise(config, lock_fd, nonce):
         publish()
         return process
     shared_fd = None
-    failure = None
+    failure = score_error = None
     try:
         publish()
         # One managed Rack rig at a time, including concurrent different profiles.
@@ -482,6 +529,8 @@ def supervise(config, lock_fd, nonce):
         if saved.exists():
             api(info, 'tracker_score', dict(document=json.loads(saved.read_text()), revision=current['revision']),
                 timeout=config['timeout'])
+        # Studio starts on its demo score. Only from here on is its score the one to save.
+        publish(score_loaded=True)
         api(info, 'tracker_transport', dict(playing=False, enabled=True), timeout=config['timeout'])
         patch = starter.rack_patch(config, sound['client'], device)
         command = list(config['rack']['command'])
@@ -525,8 +574,8 @@ def supervise(config, lock_fd, nonce):
     except Exception as exc:
         failure = str(exc)
     finally:
-        if 'studio' in children and children['studio'].poll() is None:
-            save_score(config)
+        if state.get('score_loaded') and children['studio'].poll() is None:
+            score_error = save_score(config)
         for name, process in reversed(list(children.items())):
             if process.poll() is None:
                 if name == 'rack' and _headless(config) and process.stdin:
@@ -549,7 +598,8 @@ def supervise(config, lock_fd, nonce):
                 except subprocess.TimeoutExpired:
                     _terminate(process.pid, signal.SIGKILL)
                     process.wait(timeout=3)
-        publish(phase='error' if failure else 'stopped', **(dict(error=failure) if failure else {}))
+        publish(phase='error' if failure else 'stopped', **(dict(error=failure) if failure else {}),
+                **(dict(score_error=score_error) if score_error else {}))
         if shared_fd is not None:
             os.close(shared_fd)
     return state

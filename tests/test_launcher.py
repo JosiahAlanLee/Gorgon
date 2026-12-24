@@ -280,6 +280,7 @@ def test_readiness_order_and_failure_cleanup(profile, monkeypatch, rack_fails):
         assert 'ready' not in phases
     else:
         assert 'ready' in phases and result['phase'] == 'stopped'
+    assert calls.count(('save', 'studio')) == 1   # the score was loaded, so it is saved either way
 
 
 def test_cli_help_and_exit_status(capsys):
@@ -383,3 +384,97 @@ def test_api_preserves_non_timeout_url_errors(monkeypatch):
     with pytest.raises(urllib.error.URLError) as exc:
         launcher.api(dict(url='http://127.0.0.1:9999', token='test'), 'tracker')
     assert exc.value is error
+
+
+@pytest.fixture
+def studio(profile, monkeypatch):
+    """A stand-in Studio HTTP server. `fail` holds the errors its next saves answer with."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+
+    class Handler(BaseHTTPRequestHandler):
+        def _send(self, code, value):
+            body = json.dumps(value).encode()
+            self.send_response(code)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def do_GET(self):
+            self._send(200, dict(revision=4, document=dict(bpm=99)))
+        def do_POST(self):
+            self.rfile.read(int(self.headers['Content-Length']))
+            action = self.path.removeprefix('/api/')
+            server.calls.append(action)
+            if action == 'tracker_save' and server.fail:
+                return self._send(400, dict(error=server.fail.pop(0)))
+            self._send(200, {})
+        def log_message(self, *args):
+            pass
+    server = HTTPServer(('127.0.0.1', 0), Handler)
+    server.calls, server.fail = [], []
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    write_private(run_dir(profile) / 'studio.json', dict(url=f'http://127.0.0.1:{server.server_port}', token='t'))
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_save_that_races_an_edit_is_retried(profile, studio):
+    studio.fail = ['Score changed in another window. Reload before saving.']
+    assert launcher.save_score(profile) is None
+    assert studio.calls == ['tracker_save', 'tracker_save', 'tracker_transport']
+
+
+def test_a_score_that_cannot_be_saved_is_reported_and_kept(profile, studio):
+    studio.fail = ['No space left on device'] * 9
+    problem = launcher.save_score(profile)
+    copy, = (Path(profile['workspace']) / '.hydrapy').glob('tracker-unsaved-*.json')
+    assert 'No space left on device' in problem and str(copy) in problem
+    assert json.loads(copy.read_text()) == dict(bpm=99)
+
+
+def test_a_studio_that_is_gone_is_reported(profile):
+    assert 'not saved' in launcher.save_score(profile)
+
+
+def test_a_failed_start_does_not_save_studios_demo_over_the_score(profile, monkeypatch):
+    saved = []
+    class Process:
+        pid, returncode, stdin = 100001, None, None
+        def __init__(self, *args, **kwargs):
+            pass
+        def poll(self):
+            return None
+        def wait(self, timeout=None):
+            pass
+    monkeypatch.setattr(launcher.subprocess, 'Popen', Process)
+    monkeypatch.setattr(launcher, 'check_files', lambda _: None)
+    monkeypatch.setattr(launcher, 'other_racks', lambda: [])
+    monkeypatch.setattr(audio, 'ensure_server', lambda _: {})
+    monkeypatch.setattr(audio, 'playback_device', lambda *_: None)
+    monkeypatch.setattr(launcher, 'save_score', lambda _: saved.append(1))
+    monkeypatch.setattr(launcher, '_terminate', lambda *_: None)
+    def not_ready(*_):
+        raise LaunchError('Studio JACK audio: no server')
+    monkeypatch.setattr(launcher, '_studio_ready', not_ready)
+    previous = {sig: signal.getsignal(sig) for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGUSR1)}
+    try:
+        result = launcher.supervise(profile, -1, 'test')
+    finally:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+    assert result['phase'] == 'error' and 'no server' in result['error']
+    assert not saved
+
+
+def test_stop_saves_an_orphaned_studio_and_reports_a_failure(profile, monkeypatch, capsys):
+    child = dict(pid=100001)
+    running = [child]
+    monkeypatch.setattr(launcher, 'alive', lambda info: info in running)
+    monkeypatch.setattr(launcher, '_terminate', lambda *_: running.clear())
+    monkeypatch.setattr(launcher, 'save_score', lambda _: 'The tracker score was not saved: disk full')
+    write_private(run_dir(profile) / 'state.json', dict(phase='ready', score_loaded=True, children=dict(studio=child)))
+    assert main(['--config', profile['_path'], 'stop']) == 1
+    assert 'disk full' in capsys.readouterr().err
+    assert main(['--config', profile['_path'], 'status']) == 1
+    assert 'disk full' in capsys.readouterr().out

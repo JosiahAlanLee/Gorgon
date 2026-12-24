@@ -176,14 +176,20 @@ def main(argv=None):
                 print(f"Moved Rack to {moved['monitor']}, off the picture's monitor." if moved['moved'] == 'rack' else
                       f"Moved the picture window to {moved['monitor']}, off Rack's monitor.")
             print(f'Logs: {run_dir(config)}')
+            if state.get('score_error'):   # a foreground session returns only once it has ended
+                print(f'gorgon: {state["score_error"]}', file=sys.stderr)
             return 1 if state.get('phase') == 'error' else 0
         if args.command == 'stop':
-            launcher.stop(config, force=args.force)
+            state = launcher.stop(config, force=args.force)
             print('Gorgon stopped. PipeWire and other applications remain running.')
+            if state.get('score_error'):
+                print(f'gorgon: {state["score_error"]}', file=sys.stderr)
+                return 1
             return 0
         if args.command == 'status':
             state = launcher.status(config)
-            print(json.dumps(state, indent=2) if args.json else f'Gorgon: {state["phase"]}\nLogs: {run_dir(config)}')
+            print(json.dumps(state, indent=2) if args.json else f'Gorgon: {state["phase"]}\nLogs: {run_dir(config)}'
+                  + (f'\n{state["score_error"]}' if state.get('score_error') else ''))
             return 0 if state['phase'] in ('ready', 'starting') else 1
         if args.command == 'doctor':
             result = doctor(config)
