@@ -134,6 +134,9 @@ gorgon stop
 `start` returns after readiness. Repeating it reuses the managed processes.
 The tracker score saved in the workspace is restored automatically; shutdown
 saves its current server-side edits. Closing Rack ends the managed Studio too.
+If Studio cannot save, `gorgon stop` says so, exits with status 1 and leaves a
+copy in `.hydrapy/tracker-unsaved-DATE-TIME.json`. A start that fails before the
+score is loaded never touches the saved score.
 `stop` requests a window close through `wmctrl`, retaining Rack's save dialog.
 If Rack is waiting for you, finish saving/closing its window. Without `wmctrl`,
 close Rack directly. `gorgon stop --force` explicitly permits terminating apps
@@ -166,6 +169,13 @@ placement; placement was also checked on a two-monitor GNOME (X11) desktop. The
 workstation's actual device/CV routes still need workstation testing.
 
 ## Launcher changelog
+
+### Unreleased
+
+- Never save Studio's demo score over the workspace score when startup fails.
+- Retry a save that races an edit, wait longer while Studio is busy, and report
+  a score that could not be saved together with a copy of it.
+- Save the score when `stop` recovers a Studio left behind by a killed launcher.
 
 ### 0.1.1
 
