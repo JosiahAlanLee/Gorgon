@@ -11,7 +11,7 @@ switch between named scenes, and send Program and Auxiliary pictures to
 separate displays. Its browser synth lets you audition a score; hardware CV
 and VCV Rack can play that same score through other instruments.
 
-[Start](#start) · [Tracker interface](#tracker-interface) · [VCV Rack](#vcv-rack) ·
+[Start](#start) · [Export MIDI](#export-midi) · [Tracker interface](#tracker-interface) · [VCV Rack](#vcv-rack) ·
 [Full tracker guide](https://github.com/JosiahAlanLee/hydrapy/blob/main/docs/gorgon-tracker.md)
 
 ## Start
@@ -58,6 +58,25 @@ settings. JSON output includes JSON Pointer paths, before/after values, and
 summary counts. It reads only the two named files and never loads a launch
 profile. See [the score diff guide](docs/SCORE_DIFF.md) for examples and exit
 codes.
+
+## Export MIDI
+
+Take a song into a DAW or a hardware sequencer:
+
+```sh
+gorgon export-midi -o song.mid                        # the score saved in your session
+gorgon export-midi score.json -o song.mid --passes 4  # four times through the chain
+gorgon export-midi score.json -o a03.mid --pattern A03
+```
+
+The file holds what the tracker plays: HydraPy evaluates conditions, chance,
+transforms, mutes, note lengths and key, so the notes match the CV gates. Each
+lane is a named track on its own MIDI channel, and a first track carries tempo,
+bar lines, a marker at each pattern and a cue at each scene change. `--passes`
+lets conditions such as `1:4` play out, `--fill` holds FILL on, and `--gate`
+sets the length of notes that have none of their own (half a row by default).
+Sound locks and visual automation are not exported. Run it in the environment
+where HydraPy is installed; Studio and Rack need not be running.
 
 ## Tracker interface
 
