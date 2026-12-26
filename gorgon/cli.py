@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 
-from . import audio, launcher, starter, capture, score_diff
+from . import audio, launcher, starter, capture, midi, score_diff
 from .config import LaunchError, default_config, defaults, load, rack_user_dir, run_dir, write_private
 
 
@@ -79,7 +79,7 @@ def doctor(config):
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Start the Gorgon tracker, HydraPy visuals and VCV Rack together on Linux')
     parser.add_argument('--config', type=Path, default=default_config(), help='launch profile (default: ~/.config/gorgon/launch.json)')
-    sub = parser.add_subparsers(dest='command', required=True, metavar='{init,start,stop,status,doctor,score-diff,render,live,measure-latency}')
+    sub = parser.add_subparsers(dest='command', required=True, metavar='{init,start,stop,status,doctor,score-diff,export-midi,render,live,measure-latency}')
     init = sub.add_parser('init', help='one-time profile setup; existing profiles are never overwritten')
     for option in ('workspace', 'hydrapy', 'visual-patch', 'rack', 'rack-patch', 'rack-user', 'audio-device', 'monitor'):
         init.add_argument('--' + option)
@@ -96,6 +96,14 @@ def main(argv=None):
     diff_parser.add_argument('before', type=Path, help='original tracker score JSON')
     diff_parser.add_argument('after', type=Path, help='new tracker score JSON')
     diff_parser.add_argument('--json', action='store_true', help='emit the complete machine-readable diff')
+    midi_parser = sub.add_parser('export-midi', help='write a score as a MIDI file for a DAW or hardware sequencer')
+    midi_parser.add_argument('score', type=Path, nargs='?', help="tracker score JSON (default: the profile's saved score)")
+    midi_parser.add_argument('--output', '-o', type=Path, required=True, help='MIDI file to write')
+    midi_parser.add_argument('--pattern', metavar='A01', help='export this pattern alone instead of the song')
+    midi_parser.add_argument('--passes', type=int, default=1, help='times through the song or pattern; conditions such as 1:4 and %%50 play out over them (default 1)')
+    midi_parser.add_argument('--fill', action='store_true', help='play with FILL held on')
+    midi_parser.add_argument('--gate', type=float, default=.5, help='note length as a fraction of its row, for notes without their own length (default 0.5, as the CV gates)')
+    midi_parser.add_argument('--force', action='store_true', help='replace an existing MIDI file')
     for name in ('render', 'live', 'measure-latency'):
         command = sub.add_parser(name, help='isolated Rack/Studio capture' if name != 'measure-latency' else 'measure six gate-to-voice latencies on private JACK')
         if name != 'measure-latency':
@@ -143,6 +151,12 @@ def main(argv=None):
             print(score_diff.format_human(result), end='')
         return 0
     try:
+        if args.command == 'export-midi':
+            score = args.score or Path(load(args.config)['workspace']) / '.hydrapy' / 'tracker.json'
+            summary = midi.export(score, args.output, pattern=args.pattern, passes=args.passes,
+                                  fill=args.fill, gate=args.gate, force=args.force)
+            print(midi.describe(args.output, summary))
+            return 0
         if args.command == 'init':
             config = initialize(args.config, args)
             print(f'Profile: {config["_path"]}\nNext: gorgon doctor, then gorgon start')
